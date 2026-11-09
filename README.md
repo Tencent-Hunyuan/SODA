@@ -2,7 +2,7 @@
 
 SODA trains a video captioning model using unlabeled videos. It checks a draft caption against the video and audio, revises it, and uses the revised caption to train the model.
 
-<p align="center">
+<p align="left">
   <img src="assets/framework.png" alt="SODA framework" width="700">
 </p>
 
