@@ -2,7 +2,9 @@
 
 SODA trains a video captioning model using unlabeled videos. It checks a draft caption against the video and audio, revises it, and uses the revised caption to train the model.
 
-![SODA: caption revision with two question streams, followed by teacher–student distillation.](assets/framework.png)
+<p align="center">
+  <img src="assets/framework.png" alt="SODA framework" width="700">
+</p>
 
 **Phase A — Check and revise.** One question stream checks details in the draft. The other looks for missing details in the video. The teacher answers each question five times, keeps consistent answers, and revises the caption.
 
