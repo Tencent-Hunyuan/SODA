@@ -1,0 +1,66 @@
+{
+  "experiment": "Frozen Teacher + Dual Stream + Round 2",
+  "sources": {
+    "omni_cloze_cloze_predictions.jsonl": {
+      "sha256": "bcfdcf1f1d3cb10f3141b7dfb8dcecf67229db9b616fe4447b75230d6493b157"
+    },
+    "vcapsbench_omni_audio_only_output.jsonl": {
+      "sha256": "c8337d755d0aaaa44b37bdc154f5beeb1eed66a9618a4f65be41323e2de6b8a8"
+    },
+    "vcapsbench_omni_audio_only_scores_details.jsonl": {
+      "sha256": "9ab9eac8174815c09f849e33af8e23fcb58f1e54febbb29cd4bd238ac5f79644"
+    },
+    "ugc_videocap_output.jsonl": {
+      "sha256": "58561419b7a88200595c33f280f9013ce6dd981ff5d7bb4b35b2135adb71d13a"
+    },
+    "videohallucer_output.jsonl": {
+      "sha256": "15602c31ea823dd223ed0752248c21fa64d6a7b24456b87458f85a91f3ca71ff"
+    },
+    "videomme_v2_output.jsonl": {
+      "sha256": "ea99fcc3c3abb959c6e2f9443f20cbcb68032dee0e905adc88ce7a01ba31e8f2"
+    },
+    "omni_cloze_scores.json": {
+      "sha256": "71bdff9883a18d6a3760058945fb49c8b3077a1b3590bc3f38fe6914ff21bbe6"
+    },
+    "vcapsbench_omni_audio_only_scores.json": {
+      "sha256": "85e4fd5aa6120af3ad9bc1b707ee49304ef621400cdd6fc51f3501fc24dddc06"
+    },
+    "ugc_videocap_scores.json": {
+      "sha256": "8124bbb0fcee4897a8604722fe55ea92c2925b1ba2cbb40add035e68c91671c9"
+    },
+    "videohallucer_scores.json": {
+      "sha256": "2ad5a3dd60bb53c98f494832724cd476a2a51ba33fcb53be38621ab3044dfb95"
+    },
+    "videomme_v2_scores.json": {
+      "sha256": "1bbccdf9841855ff75f300435cada1969a61756c44f019002d2f1f7d92c2d6b2"
+    }
+  },
+  "files": {
+    "omni_cloze_cases.jsonl": {
+      "rows": 2320,
+      "sha256": "87133845bca5c634b40707a52ab581115ca8f4f400c5e855a14be5cb6ba37dd2"
+    },
+    "vcapsbench_omni_cases.jsonl": {
+      "rows": 36718,
+      "sha256": "5b3fbc6983a5f3dbac7fbfb48304244c3c7b1d9aae54dabd22c0619f36eb5b1c"
+    },
+    "ugc_videocap_cases.jsonl": {
+      "rows": 999,
+      "sha256": "b42fe2bfaa64d4d8162e857d21b334dbe3cbdcc89558bffba5ce29aea0b8e3c9"
+    },
+    "videohallucer_cases.jsonl": {
+      "rows": 2300,
+      "sha256": "5de15d74960978b9a393ae03a95dd11fcc8593634fe09a1b84e124ca1bd0cb8f"
+    },
+    "videomme_v2_cases.jsonl": {
+      "rows": 3200,
+      "sha256": "0200642ce986ddeea8bfbf1e1b86507637c9dc7c6e1473ebd42c3be9e328a982"
+    }
+  },
+  "notes": {
+    "omni_cloze": "Stored parsed judge JSON is preserved. Original raw HTTP reply was not saved.",
+    "vcapsbench_omni": "Gemini 2.5 Pro; audio_only input variant; original failed slots retained.",
+    "ugc_videocap": "Only model captions and historical aggregate survive; per-item judge replies/scores are missing. Historical summary identifies gpt-4o.",
+    "videomme_v2": "Saved L3 reproduces 19.4 in ablation table; main table reports 19.8."
+  }
+}

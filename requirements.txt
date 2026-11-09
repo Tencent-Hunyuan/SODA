@@ -1,0 +1,22 @@
+# Install ms-swift first:  pip install -e ./ms-swift
+# vLLM 0.18.0 requires torch 2.10.0; let pip resolve its matching CUDA packages.
+vllm==0.18.0
+transformers>=4.57.3,<5
+accelerate>=1.1
+peft>=0.13
+deepspeed>=0.14,<0.19
+datasets>=3.0
+qwen-omni-utils>=0.0.8
+av>=12
+librosa>=0.10
+soundfile
+decord
+numpy
+pyarrow
+requests
+aiohttp>=3.9
+tqdm
+tensorboard
+
+# Required by `--attn_impl flash_attn` in Phase B; install separately:
+#   pip install flash-attn --no-build-isolation

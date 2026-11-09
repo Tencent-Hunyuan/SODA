@@ -1,0 +1,466 @@
+diff -ruN a/requirements/install_all.sh b/requirements/install_all.sh
+--- a/requirements/install_all.sh	2026-10-29 15:04:03.873712757 +0800
++++ b/requirements/install_all.sh	2026-10-29 15:04:03.991711788 +0800
+@@ -1,9 +1,9 @@
+ # please use python=3.10/3.11, cuda12.*
+ # sh requirements/install_all.sh
+ # pip install sglang -U
+-pip install "vllm>=0.5.1" -U
++# pip install "vllm>=0.5.1" -U
+ pip install "lmdeploy>=0.5,<0.10.2" -U --no-deps
+-pip install "transformers<5.8" "trl<1.0" peft -U
++pip install "trl<1.0" peft -U
+ pip install auto_gptq optimum bitsandbytes "gradio<5.33" -U
+ pip install git+https://github.com/modelscope/ms-swift.git#egg=ms-swift[all]
+ pip install timm "deepspeed<0.19" -U
+diff -ruN a/setup.py b/setup.py
+--- a/setup.py	2026-10-29 15:04:05.153702242 +0800
++++ b/setup.py	2026-10-29 15:04:05.214701740 +0800
+@@ -16,9 +16,10 @@
+ 
+ 
+ def get_version():
++    ns = {}
+     with open(version_file, 'r', encoding='utf-8') as f:
+-        exec(compile(f.read(), version_file, 'exec'))
+-    return locals()['__version__']
++        exec(compile(f.read(), version_file, 'exec'), ns)
++    return ns['__version__']
+ 
+ 
+ def parse_requirements(fname='requirements.txt', with_version=True):
+diff -ruN a/swift/model/models/qwen.py b/swift/model/models/qwen.py
+--- a/swift/model/models/qwen.py	2026-10-29 15:04:06.212693542 +0800
++++ b/swift/model/models/qwen.py	2026-10-29 15:04:06.280692983 +0800
+@@ -666,22 +666,70 @@
+     ))
+ 
+ 
++class CorruptedVideoError(RuntimeError):
++    """Raised when a video file cannot be decoded by any available backend.
++
++    Carries the original ``video`` reference (path / URL / bytes) so upstream
++    consumers (template encoders, dataset preprocessors, trainers) can log it
++    and skip the offending sample, mirroring the behaviour of
++    ``soda/vllm_backend.py`` which silently drops corrupted videos instead
++    of crashing the whole pipeline.
++    """
++
++    def __init__(self, video, original_exc: BaseException):
++        self.video = video
++        self.original_exc = original_exc
++        super().__init__(f'Corrupted / unreadable video: {video!r} ({type(original_exc).__name__}: {original_exc})')
++
++
++# Module-level rate-limited counter so that a noisy dataset doesn't spam logs.
++_CORRUPTED_VIDEO_COUNTER = {'n': 0}
++
++
++def _log_corrupted_video(video, exc: BaseException) -> None:
++    _CORRUPTED_VIDEO_COUNTER['n'] += 1
++    n = _CORRUPTED_VIDEO_COUNTER['n']
++    if n <= 5 or n % 100 == 0:
++        from swift.utils import get_logger
++        get_logger().warning(
++            '[swift] Skipping corrupted video (decode failed) %s: %s: %s '
++            '(total corrupted so far: %d)',
++            video, type(exc).__name__, exc, n,
++        )
++
++
+ def _get_new_read_video_func(read_video_func, read_backend):
+     if read_backend == 'torchvision':
+ 
+         def _new_read_video(ele: dict):
++            video = ele.get('video')
+             try:
+                 return read_video_func(ele)
+-            except Exception:
++            except Exception as e_first:
++                # Retry once with a base64/BytesIO-loaded copy. Some files
++                # only fail when read directly from disk paths (e.g. due to
++                # I/O quirks) but succeed once buffered in memory.
+                 from swift.template import load_file  # base64
+-                ele['video'] = load_file(ele['video'])
+-                return read_video_func(ele)
++                try:
++                    ele['video'] = load_file(video)
++                    return read_video_func(ele)
++                except Exception as e_second:
++                    # Both attempts failed -> the video is truly unreadable.
++                    # Surface a typed exception so the caller (template /
++                    # trainer) can drop the sample instead of crashing.
++                    _log_corrupted_video(video, e_second)
++                    raise CorruptedVideoError(video, e_second) from e_second
+     else:
+ 
+         def _new_read_video(ele: dict):
++            video = ele.get('video')
+             from swift.template import load_file
+-            ele['video'] = load_file(ele['video'])
+-            return read_video_func(ele)
++            try:
++                ele['video'] = load_file(video)
++                return read_video_func(ele)
++            except Exception as e:
++                _log_corrupted_video(video, e)
++                raise CorruptedVideoError(video, e) from e
+ 
+     return _new_read_video
+ 
+diff -ruN a/swift/rlhf_trainers/gkd_trainer.py b/swift/rlhf_trainers/gkd_trainer.py
+--- a/swift/rlhf_trainers/gkd_trainer.py	2026-10-29 15:04:07.327684382 +0800
++++ b/swift/rlhf_trainers/gkd_trainer.py	2026-10-29 15:04:07.406683733 +0800
+@@ -94,7 +94,27 @@
+         self.lmbda = args.lmbda
+         self.temperature = args.temperature
+         self.seq_kd = args.seq_kd
+-        self.generation_config = model.generation_config
++        # HF-backend (non-vLLM) on-policy rollout uses self.generation_config directly.
++        # model.generation_config defaults to max_length=20 / max_new_tokens=None, which would
++        # truncate student completions to ~20 tokens. Inject rollout params so HF generate
++        # produces full-length responses. (vLLM path uses its own SamplingParams, unaffected.)
++        from copy import deepcopy as _deepcopy
++        self.generation_config = _deepcopy(model.generation_config)
++        self.generation_config.max_new_tokens = args.max_completion_length
++        self.generation_config.max_length = None
++        if args.temperature is not None and args.temperature > 0:
++            self.generation_config.do_sample = True
++            self.generation_config.temperature = args.temperature
++            self.generation_config.top_p = args.top_p
++        else:
++            self.generation_config.do_sample = False
++        _tok = self.processing_class
++        _eos = getattr(_tok, 'eos_token_id', None)
++        _pad = getattr(_tok, 'pad_token_id', None) or _eos
++        if self.generation_config.pad_token_id is None:
++            self.generation_config.pad_token_id = _pad
++        if self.generation_config.eos_token_id is None:
++            self.generation_config.eos_token_id = _eos
+         self._metrics = {'train': defaultdict(list), 'eval': defaultdict(list)}
+         self._total_train_tokens = 0
+ 
+@@ -134,6 +154,9 @@
+         else:
+             self.teacher_model = None
+ 
++        # Multimodal flag needed by rollout_mixin (vLLM engine setup for MM models)
++        self.is_multimodal = self.model.model_meta.is_multimodal
++
+         # Initialize rollout infrastructure for vLLM support
+         self.prepare_rollout()
+ 
+@@ -476,42 +499,166 @@
+         else:
+             return loss
+ 
+-    def _prepare_batch_inputs(self, inputs: list, encode_prompt_only: bool = False) -> Dict[str, torch.Tensor]:
++    def _prepare_batch_inputs(self,
++                              inputs: list,
++                              encode_prompt_only: bool = False,
++                              decision: Optional[list] = None,
++                              return_decision: bool = False):
+         """Prepare batch inputs for training.
+ 
+         Args:
+-            inputs: List of input data dictionaries
++            inputs: List of input data dictionaries.
+             encode_prompt_only: If True, only encode the prompt part (for on-policy/seq_kd generation).
+-                               If False, encode the full messages including response (for offline dataset).
++                                If False, encode the full messages including response (for offline dataset).
++            decision: Optional pre-determined keep/replace decision produced by a previous call
++                with ``return_decision=True``. When given, the function will encode *exactly*
++                the samples listed in ``decision`` (one per slot) and bypass the normal
++                skip/resample loop. This is the mechanism that keeps the OPSD student and
++                teacher batches strictly aligned (1-to-1 same samples) so that
++                ``_compute_jsd_loss`` sees ``student_mask.sum() == teacher_mask.sum()``.
++                Each item must be a dict with key ``'data'`` pointing to the raw sample dict.
++            return_decision: When True, returns ``(batch_encoded, decision)``; the decision
++                is the ordered list of dicts ``[{'data': <sample>}, ...]`` actually used
++                to assemble the micro-batch (after corrupted-video skip+resample).
++
++        Robustness (corrupted-video skip, mirrors ``soda/vllm_backend.py``):
++            Samples whose multimodal payload (e.g. corrupted video) cannot be
++            decoded raise ``CorruptedVideoError`` from the template encoder.
++            We silently drop those samples and **resample** replacements from
++            the train dataloader so that:
++              * the returned micro-batch always has the requested size, and
++              * distributed ranks stay in lockstep (no rank crashes / hangs
++                because of a few bad files).
++            New samples are subjected to the same try/encode loop so a chain
++            of corrupted videos in the resample buffer can't infinite-loop us.
+         """
+         from .utils import replace_assistant_response_with_ids
++        try:
++            from swift.model.models.qwen import CorruptedVideoError
++        except ImportError:  # qwen module missing in some installs
++
++            class CorruptedVideoError(Exception):  # type: ignore[no-redef]
++                pass
+ 
+         template = self.template
+-        batch_encoded_inputs = []
++        required_count = len(decision) if decision is not None else len(inputs)
++        batch_encoded_inputs: list = []
++        # Track which raw sample ended up in each slot so callers can replay
++        # exactly the same composition on a parallel branch (student vs teacher).
++        chosen_samples: list = []
++        skipped_total = 0
+ 
+         # Use 'transformers' mode for prompt-only encoding, 'train' mode for full encoding
+         mode = 'transformers' if encode_prompt_only else 'train'
+         original_mode = template.mode
+         template.set_mode(mode)
+-        try:
+-            for data in inputs:
+-                if 'response_token_ids' in data and data['response_token_ids']:
+-                    data = {**data}
+-                    data['messages'] = replace_assistant_response_with_ids(data['messages'], data['response_token_ids'])
+-
+-                if encode_prompt_only:
+-                    # Remove response content for prompt-only encoding
+-                    messages = data.get('messages', [])
+-                    if messages and messages[-1].get('role') == 'assistant':
+-                        data = {**data, 'messages': messages[:-1] + [{**messages[-1], 'content': None}]}
+ 
+-                encoded = template.encode(data, return_length=True)
+-                batch_encoded_inputs.append(encoded)
++        def _try_encode_one(data) -> Optional[Dict]:
++            """Encode a single sample. Return None on CorruptedVideoError."""
++            if 'response_token_ids' in data and data['response_token_ids']:
++                data = {**data}
++                data['messages'] = replace_assistant_response_with_ids(
++                    data['messages'], data['response_token_ids'])
++
++            if encode_prompt_only:
++                messages = data.get('messages', [])
++                if messages and messages[-1].get('role') == 'assistant':
++                    data = {**data, 'messages': messages[:-1] + [{**messages[-1], 'content': None}]}
++
++            try:
++                return template.encode(data, return_length=True)
++            except CorruptedVideoError as e:
++                nonlocal skipped_total
++                skipped_total += 1
++                logger.warning(
++                    '[GKDTrainer] Skipping corrupted video sample (%d skipped so far): %s',
++                    skipped_total, e,
++                )
++                return None
++
++        try:
++            if decision is not None:
++                # ---- Replay path: encode the exact samples chosen previously.
++                # If any of them now fail to decode (non-deterministic ffmpeg
++                # error), we cannot silently skip / resample because that would
++                # desynchronise the parallel branch (student vs teacher) and
++                # re-introduce the very label-count mismatch this mechanism is
++                # meant to eliminate. Surface the error instead.
++                for slot_idx, item in enumerate(decision):
++                    sample = item['data']
++                    encoded = _try_encode_one(sample)
++                    if encoded is None:
++                        raise RuntimeError(
++                            f'GKDTrainer: deterministic replay of decision slot '
++                            f'{slot_idx} failed (sample previously decoded fine '
++                            f'but now raises CorruptedVideoError). This usually '
++                            f'means the sample succeeded under encode_prompt_only='
++                            f'{not encode_prompt_only} but failed under '
++                            f'encode_prompt_only={encode_prompt_only}. '
++                            f'Remove flaky video files from the training JSONL.')
++                    batch_encoded_inputs.append(encoded)
++                    chosen_samples.append({'data': sample})
++            else:
++                # ---- Pass 1: encode the original micro-batch.
++                for data in inputs:
++                    encoded = _try_encode_one(data)
++                    if encoded is not None:
++                        batch_encoded_inputs.append(encoded)
++                        chosen_samples.append({'data': data})
++
++                # ---- Pass 2: resample if we lost any samples to corrupted videos.
++                still_needed = required_count - len(batch_encoded_inputs)
++                if still_needed > 0:
++                    # Lazily build a backup iterator the first time we need it
++                    # (truncation_strategy='raise' would have prepared one already
++                    # but that path is opt-in; corrupted videos can show up under
++                    # any truncation strategy).
++                    if getattr(self, 'truncated_resample_iterator', None) is None:
++                        logger.info(
++                            '[GKDTrainer] Initialising backup resample iterator '
++                            '(needed because corrupted videos were encountered).')
++                        self._prepare_resample_data_iterator()
++
++                    pending_samples: list = []
++                    max_resample_rounds = 200
++                    for round_idx in range(max_resample_rounds):
++                        if still_needed <= 0:
++                            break
++                        while len(pending_samples) < still_needed:
++                            try:
++                                pending_samples.extend(next(self.truncated_resample_iterator))
++                            except StopIteration:
++                                break
++                        if not pending_samples:
++                            break
++                        while pending_samples and still_needed > 0:
++                            cand = pending_samples.pop(0)
++                            encoded = _try_encode_one(cand)
++                            if encoded is not None:
++                                batch_encoded_inputs.append(encoded)
++                                chosen_samples.append({'data': cand})
++                                still_needed -= 1
++
++                    if still_needed > 0:
++                        raise RuntimeError(
++                            f'GKDTrainer: failed to assemble a micro-batch of size '
++                            f'{required_count} after {max_resample_rounds} resample '
++                            f'rounds; still missing {still_needed} sample(s) due to '
++                            f'corrupted videos. Remove unreadable videos from the '
++                            f'training JSONL.')
++
++                if skipped_total:
++                    logger.info(
++                        '[GKDTrainer] Replaced %d corrupted-video sample(s) via backup resample.',
++                        skipped_total,
++                    )
+ 
+             batch_encoded = to_device(template.data_collator(batch_encoded_inputs), self.model.device)
+         finally:
+             template.set_mode(original_mode)
+ 
++        if return_decision:
++            return batch_encoded, chosen_samples
+         return batch_encoded
+ 
+     def _log_student_completions(self, generated_inputs: DataType) -> None:
+@@ -620,11 +767,57 @@
+                 encoded_inputs['labels'] = new_labels
+ 
+             else:
+-                # Off-policy: use dataset responses, encode full messages
+-                assert teacher_data is None, 'OPSD teacher data is not supported for off-policy mode'
++                # Off-policy: use dataset responses, encode full messages.
+                 total_length = self.template.max_length + self.max_completion_length
+                 with self._template_context(self.template, max_length=total_length):
+-                    encoded_inputs = self._prepare_batch_inputs(inputs, encode_prompt_only=False)
++                    # Step 1: encode the student batch and capture which samples
++                    # were actually used (after corrupted-video skip+resample).
++                    encoded_inputs, student_decision = self._prepare_batch_inputs(
++                        inputs, encode_prompt_only=False, return_decision=True)
++
++                    # Off-policy OPSD: when the dataset carries `teacher_prompt`
++                    # (e.g. SODA-style: a Phase-A teacher-revised caption
++                    # whose teacher saw extra verification context), let the
++                    # teacher forward use that prompt while keeping the SAME
++                    # assistant response (the revised caption) as label on both
++                    # sides. Student and teacher then differ only in their
++                    # prompt context but share the response tokens, which is
++                    # exactly what `_compute_jsd_loss` requires
++                    # (`student_mask.sum() == teacher_mask.sum()`).
++                    #
++                    # CRITICAL: we MUST re-derive teacher_data from the *exact*
++                    # samples that survived the student encode (student_decision),
++                    # not from the original ``inputs``. Otherwise corrupted-video
++                    # backup-resampling on the student side and a separate
++                    # backup-resampling pass on the teacher side will pull
++                    # different replacements out of the shared backup iterator
++                    # and the response token counts will diverge between the
++                    # two branches (rank-local AssertionError in
++                    # _compute_jsd_loss: 'OPSD label count mismatch').
++                    actual_inputs = [item['data'] for item in student_decision]
++                    teacher_data = self._build_opsd_teacher_data(actual_inputs)
++
++                    if teacher_data is not None:
++                        for i, data in enumerate(actual_inputs):
++                            assistant_msg = next(
++                                (dict(m) for m in reversed(data.get('messages', []))
++                                 if m['role'] == 'assistant'),
++                                None,
++                            )
++                            if assistant_msg is not None:
++                                teacher_data[i]['messages'].append(assistant_msg)
++                        encoded_inputs['_opsd_teacher_messages'] = [
++                            deepcopy(td['messages']) for td in teacher_data
++                        ]
++                        # Replay the *same* slot layout for the teacher branch
++                        # so student[i] and teacher[i] always describe the same
++                        # underlying sample; the deterministic-replay path in
++                        # _prepare_batch_inputs raises if any of these now fail
++                        # to decode (instead of silently resampling, which is
++                        # what previously caused the mismatch).
++                        teacher_decision = [{'data': td} for td in teacher_data]
++                        encoded_inputs['_opsd_teacher_inputs'] = self._prepare_batch_inputs(
++                            teacher_data, encode_prompt_only=False, decision=teacher_decision)
+ 
+             # Mark data source for downstream processing (e.g., conditional SFT loss)
+             encoded_inputs['_data_source'] = data_source
+diff -ruN a/swift/template/templates/qwen.py b/swift/template/templates/qwen.py
+--- a/swift/template/templates/qwen.py	2026-10-29 15:04:08.396675600 +0800
++++ b/swift/template/templates/qwen.py	2026-10-29 15:04:08.457675099 +0800
+@@ -694,7 +694,17 @@
+                 return ['<|audio_start|><|audio_pad|><|audio_end|>']
+         elif media_type == 'video':
+             video = inputs.videos[index]
+-            _video = fetch_video({'video': video}, **kwargs)
++            try:
++                _video = fetch_video({'video': video}, **kwargs)
++            except Exception as e:
++                # Convert any video-decoding failure into a typed exception so
++                # that upstream batch encoders (e.g. GKDTrainer) can drop the
++                # offending sample instead of aborting the whole training step.
++                # Mirrors the corrupted-video skip logic in soda/vllm_backend.py.
++                from swift.model.models.qwen import CorruptedVideoError
++                if isinstance(e, CorruptedVideoError):
++                    raise
++                raise CorruptedVideoError(video, e) from e
+             if isinstance(_video, torch.Tensor):
+                 _video = _video.to(torch.uint8)
+             inputs.videos[index] = _video
+@@ -703,7 +713,11 @@
+                 if video.startswith('http://') or video.startswith('https://'):
+                     import audioread
+                     video = audioread.ffdec.FFmpegAudioFile(video)
+-                video = librosa.load(video, sr=self.sampling_rate)[0]
++                try:
++                    video = librosa.load(video, sr=self.sampling_rate)[0]
++                except Exception as e:
++                    from swift.model.models.qwen import CorruptedVideoError
++                    raise CorruptedVideoError(inputs.videos[index], e) from e
+                 if self.mode != 'vllm':
+                     inputs.audios.insert(inputs.audio_idx, (video, 'video'))
+                 else:
+diff -ruN a/swift/template/vision_utils.py b/swift/template/vision_utils.py
+--- a/swift/template/vision_utils.py	2026-10-29 15:04:09.360667681 +0800
++++ b/swift/template/vision_utils.py	2026-10-29 15:04:09.427667130 +0800
+@@ -291,8 +291,28 @@
+ 
+     if len(frame_idx) > max_num_frames:
+         frame_idx = uniform_sample(frame_idx, max_num_frames)
+-    frames = vr.get_batch(frame_idx).asnumpy()
+-    frames = [Image.fromarray(v.astype('uint8')) for v in frames]
++    # Fault-tolerant frame decode: a single corrupt frame/packet must NOT crash
++    # the whole distributed training run. decord raises DECORDError ("Error
++    # sending packet") on broken videos, which kills one rank -> ChildFailedError
++    # brings down all ranks. Try the batched fast path first; on failure, fall
++    # back to per-frame decode substituting the last-good (or black) frame.
++    try:
++        frames = vr.get_batch(frame_idx).asnumpy()
++        frames = [Image.fromarray(v.astype('uint8')) for v in frames]
++    except Exception:
++        frames = []
++        last_good = None
++        for fi in frame_idx:
++            try:
++                arr = vr[fi].asnumpy()
++                img = Image.fromarray(arr.astype('uint8'))
++                last_good = img
++            except Exception:
++                img = last_good
++            if img is not None:
++                frames.append(img)
++        if not frames:
++            frames = [Image.new('RGB', (448, 448), (0, 0, 0))]
+     return frames
+ 
+ 

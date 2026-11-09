@@ -1,0 +1,43 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+
+# runtime artifacts
+outputs/
+# Local model packages; publish weights separately on Hugging Face.
+ckpts/
+log/
+logs/
+runs/
+wandb/
+
+# data (keep docs and the training list; videos are distributed separately)
+data/*
+!data/README.md
+!data/train.jsonl
+!data/train_example.jsonl
+
+.env
+.vscode/
+.idea/
+.DS_Store
+
+# local credentials and generated reports
+.env.*
+!.env.example
+*.pem
+*.key
+release_checks.json
+
+# model and optimizer binaries
+*.safetensors
+*.pt
+*.pth
+
+# Development-only tests and tool caches
+/tests/
+.ruff_cache/
+.pytest_cache/
