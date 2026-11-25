@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "soda-omni"
+version = "0.1.0"
+description = "Dual-stream self-auditing and on-policy distillation for video captioning"
+readme = "README.md"
+requires-python = ">=3.10"
+license = {file = "LICENSE"}
+dynamic = ["dependencies"]
+
+[tool.setuptools.packages.find]
+include = ["soda", "soda.*"]
+
+[tool.setuptools.dynamic]
+dependencies = {file = ["requirements.txt"]}
