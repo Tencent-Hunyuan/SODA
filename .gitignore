@@ -41,3 +41,9 @@ release_checks.json
 /tests/
 .ruff_cache/
 .pytest_cache/
+
+# Files kept locally outside the release snapshot
+/.github/workflows/
+/docs/
+/eval/records/paper_frozen_teacher_round2/vcapsbench_omni_cases.jsonl
+/eval/records/paper_frozen_teacher_round2/ugc_videocap_cases.jsonl
