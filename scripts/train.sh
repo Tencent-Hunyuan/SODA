@@ -19,7 +19,7 @@
 #   bash scripts/train.sh --debug                 # tiny smoke run
 #   bash scripts/train.sh --model /path/to/Qwen2.5-Omni-7B --jsonl data/train.jsonl
 #
-# Multi-node (see docs/training.md): Phase A is sharded across nodes,
+# Multi-node: Phase A is sharded across nodes,
 # which coordinate through sentinel files under OUTPUT_DIR (must be on shared
 # storage). Phase B and the LoRA merge run on node 0 only, so the Phase B batch
 # matches the single-node paper setting.

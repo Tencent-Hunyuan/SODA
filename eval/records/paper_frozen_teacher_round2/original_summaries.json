@@ -715,26 +715,6 @@
       }
     }
   },
-  "ugc_videocap": {
-    "benchmark": "UGC-VideoCap",
-    "judge_model": "gpt-4o",
-    "n_videos": 999,
-    "n_scored": 556,
-    "overall": 63.53,
-    "category_scores": {
-      "audio": 73.1,
-      "details": 73.3,
-      "visual": 44.2
-    },
-    "dimension_scores": {
-      "back_ground_change_new": 51.8,
-      "final_caption_qa": 68.6,
-      "object": 41.9,
-      "ocr": 81.3,
-      "tone": 71.5,
-      "voice_source": 75.7
-    }
-  },
   "videohallucer": {
     "benchmark": "VideoHallucer",
     "n_questions": 2300,
