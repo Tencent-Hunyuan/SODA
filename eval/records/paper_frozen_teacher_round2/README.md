@@ -1,29 +1,35 @@
-# 正文旧模型的逐条评测记录
+# Evaluation Records
 
-这批记录来自 Frozen Teacher + Dual Stream + Round 2 的历史评测。文件保留实际模型回答与已保存的 judge 返回；未调用 API 补造历史记录。
+Saved evaluation of the Frozen Teacher, Dual Stream, Round 2 run. The files keep the model answers and the judge replies stored with that run. No later API call was used to fill in missing replies.
 
-| 文件 | 条数 | 保存内容 |
+## Files
+
+| File | Rows | Contents |
 |---|---:|---|
-| `omni_cloze_cases.jsonl` | 2320 | 模型 caption、原 cloze/选项/标准答案、judge 返回的逐空 JSON `cloze_prediction` |
-| `videohallucer_cases.jsonl` | 2300 | 问题、标准答案、模型原始回答、配对与子集信息 |
-| `videomme_v2_cases.jsonl` | 3200 | 问题/选项、标准答案、模型原始回答、level和分组关系 |
-| `original_summaries.json` | 4 个 benchmark | 原评分汇总，原样保留数值与judge标记 |
-| `manifest.json` | — | 来源文件名、SHA256、导出记录数和字段说明 |
+| `omni_cloze_cases.jsonl` | 2320 | Model caption, original cloze passage, options, gold answers, and the parsed per-blank judge JSON `cloze_prediction` |
+| `videohallucer_cases.jsonl` | 2300 | Question, gold answer, raw model answer, pair id, and subset |
+| `videomme_v2_cases.jsonl` | 3200 | Question, options, gold answer, raw model answer, level, and group |
+| `original_summaries.json` | 4 benchmarks | Original score summaries, with values and judge markers kept as stored |
+| `manifest.json` | — | Source filenames, SHA256 hashes, exported row counts, and field notes |
 
-JSONL 每行是一个评测样本。Omni-Cloze 保存的是解析后的 judge JSON。VCapsBench-Omni 在此目录仅收录历史汇总。
+Each JSONL row is one evaluation sample. Omni-Cloze stores the parsed judge JSON. The original raw HTTP reply was not saved. VCapsBench-Omni is present only as the historical aggregate in `original_summaries.json` (Gemini 2.5 Pro, audio-only input).
 
-在仓库根目录执行，无需API：
+## Recompute
+
+From the repository root:
 
 ```bash
 python eval/recompute_paper_records.py --output /path/to/new-report.json
 ```
 
-Omni-Cloze 从逐空选项重新计数。VideoHallucer 和 Video-MME v2 从模型回答重新评分。
+The script rescores with the functions in this repository and does not call an API. Omni-Cloze is recounted from the saved per-blank choices. VideoHallucer and Video-MME v2 are rescored from the saved model answers. Omit `--output` to print only whether the recomputed metrics match `original_summaries.json`.
 
-| 对应字段 | 复算结果（百分数） | 正文对应 |
+## Paper columns
+
+| Field | Recomputed (%) | Paper |
 |---|---|---|
-| OC `score`，Vis/Aud/AV/Total | 27.08 / 21.91 / 24.83 / 25.02 | 27.1 / 21.9 / 24.8 / 25.0 |
-| VideoHallucer `overall_core` Basic/Hallu/Overall | 75.92 / 62.40 / 51.54 | 75.9 / 62.4 / 51.5 |
-| Video-MME `by_level` L1/L2/L3 | 32.07 / 18.71 / 19.35 | 消融表32.1 / 18.7 / 19.4；主表L3写19.8 |
+| Omni-Cloze `score`, visual / audio / audio-visual / total | 27.08 / 21.91 / 24.83 / 25.02 | 27.1 / 21.9 / 24.8 / 25.0 |
+| VideoHallucer `overall_core`, basic / hallucinated / overall | 75.92 / 62.40 / 51.54 | 75.9 / 62.4 / 51.5 |
+| Video-MME v2 `by_level`, L1 / L2 / L3 | 32.07 / 18.71 / 19.35 | Ablation table 32.1 / 18.7 / 19.4. Main table L3 is 19.8 |
 
-Omni-Cloze 共有 69,600 空，`accuracy`与`score`均在复算报告中保留，正文对应`score`。VideoHallucer主结果采用core 5子集、976对问题。
+Omni-Cloze has 69,600 blanks. The report keeps both `accuracy` and `score`. The paper reports `score`, which is `(correct - wrong) / total`. The VideoHallucer main result uses the 5 core subsets, 976 pairs.
