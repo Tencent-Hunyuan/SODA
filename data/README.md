@@ -2,7 +2,7 @@
 
 ## Training videos
 
-`train.jsonl` lists the 2,000 videos used in the paper, stratified by YouTube category (5–180 s, median 89 s). Each row points to `data/videos/<md5>.mp4` (paths are relative to the repository root, which `scripts/train.sh` uses as its working directory) and keeps the source metadata in `meta` (`video_id`, `page_url`, `title`, `author`, `duration`, `yt_category`, ...). Video files are not included in this repository; download them from `page_url` into `data/videos/` with the file names given in `video`.
+`train.jsonl` lists the 2,000 videos used in the paper, stratified by YouTube category. Each row points to `data/videos/<md5>.mp4` (paths are relative to the repository root, which `scripts/train.sh` uses as its working directory) and keeps the source metadata in `meta` (`video_id`, `page_url`, `title`, `author`, `duration`, `yt_category`, ...). Video files are not included in this repository; download them from `page_url` into `data/videos/` with the file names given in `video`.
 
 SODA trains on unlabeled videos only. `scripts/train.sh` reads a JSONL (default `data/train.jsonl`) with one video per line:
 
@@ -18,23 +18,6 @@ SODA trains on unlabeled videos only. `scripts/train.sh` reads a JSONL (default 
 | `meta` | no | Any extra fields are carried through untouched. |
 
 Videos should contain an audio track; Qwen2.5-Omni interleaves audio and video tokens, so samples whose audio cannot be decoded are dropped in Phase A. See `train_example.jsonl` for the format.
-
-## Phase A output (`outputs/soda/round_<k>/train_data.jsonl`)
-
-Each line is one ms-swift OPSD sample:
-
-```json
-{
-  "messages": [
-    {"role": "user", "content": "<caption prompt>"},
-    {"role": "assistant", "content": "<revised caption>"}
-  ],
-  "teacher_prompt": "<revision prompt: draft caption + Revision QA Bank>",
-  "videos": ["/abs/path/to/video_0001.mp4"]
-}
-```
-
-The sidecar `train_data.jsonl.audit.jsonl` stores, for every video (including dropped ones), the draft caption, audit questions, raw and voted answers, the revised caption, and the drop reason if any.
 
 ## Evaluation benchmarks
 
