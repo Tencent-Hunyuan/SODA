@@ -43,7 +43,7 @@ The repository includes the ms-swift changes used for training. See [dependencie
 
 ## Training
 
-Prepare the videos listed in `data/train.jsonl` on shared storage. Training defaults to 2 nodes with 8 GPUs per node. Set `--num-nodes` and `--nproc` to match your setup. Run the command once on each node, using a different rank (starting at 0) and the same run ID and output directory.
+Prepare the videos listed in `data/train.jsonl` on shared storage. Training defaults to 2 nodes with 8 GPUs per node. Set `--num-nodes` and `--nproc` to match your setup. Run the command once on each node, using a different rank and the same run ID and output directory.
 
 ```bash
 NODE_RANK=0
@@ -59,13 +59,7 @@ bash scripts/train.sh \
 
 Use `--backend` to choose how Phase A generates captions and answers questions.
 
-| Training option | How Phase A runs | QA passes | Text output limit per request |
-| --- | --- | ---: | ---: |
-| `--backend vllm_dp` (default) | One vLLM model per GPU | 5 | 4,096 tokens |
-| `--backend hf` | One Hugging Face Transformers model per GPU | 5 | 4,096 tokens |
-| `--backend vllm` | One vLLM engine per node, with the model split across GPUs | 1 (greedy) | 4,096 tokens |
-
-The HF backend uses the same visual budget for student and teacher (151,200 pixels per frame). With `vllm_dp`, the teacher gets 302,400 pixels per frame.
+The HF backend uses the same visual budget for student and teacher. With `vllm_dp`, the teacher gets 302,400 pixels per frame.
 
 Training runs for two rounds. Phase B uses the bundled ms-swift to train the LoRA adapter on node 0 using `--nproc` GPUs. The student and teacher both use up to the first 240 seconds of audio.
 
