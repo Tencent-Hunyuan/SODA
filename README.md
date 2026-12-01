@@ -59,10 +59,6 @@ bash scripts/train.sh \
 
 Use `--backend` to choose how Phase A generates captions and answers questions.
 
-The HF backend uses the same visual budget for student and teacher. With `vllm_dp`, the teacher gets 302,400 pixels per frame.
-
-Training runs for two rounds. Phase B uses the bundled ms-swift to train the LoRA adapter on node 0 using `--nproc` GPUs. The student and teacher both use up to the first 240 seconds of audio.
-
 For `vllm_dp` and `hf`, the vote setting above applies to both initial and follow-up questions. With independent seeds, each QA task gets five seeds:
 
 ```python
