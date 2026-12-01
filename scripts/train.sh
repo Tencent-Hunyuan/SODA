@@ -13,17 +13,20 @@
 #   Merge    LoRA is merged into the base model so the next round's Phase A
 #            runs on the updated weights.
 #
-# Usage:
-#   bash scripts/train.sh                         # default recipe (2 rounds)
-#   bash scripts/train.sh --rounds 3
-#   bash scripts/train.sh --debug                 # tiny smoke run
-#   bash scripts/train.sh --model /path/to/Qwen2.5-Omni-7B --jsonl data/train.jsonl
+# Usage (shared storage, run once on each node):
+#   bash scripts/train.sh --node-rank 0 --run-id run_001 --model /path/to/base
+#   --num-nodes N   Number of nodes (default: 2).
+#   --nproc G       GPUs per node (default: 8).
+#   Give each node a rank from 0 to N-1 and use the same run id and output directory.
+#   Phase A runs on all selected nodes. Phase B and merging run on node 0.
 #
-# Multi-node: Phase A is sharded across nodes,
-# which coordinate through sentinel files under OUTPUT_DIR (must be on shared
-# storage). Phase B and the LoRA merge run on node 0 only, so the Phase B batch
-# matches the single-node paper setting.
-#   SODA_NUM_NODES=8 SODA_NODE_RANK=<k> SODA_RUN_ID=<id> bash scripts/train.sh ...
+#   --backend vllm_dp          vLLM, one model per GPU, five QA passes (default).
+#   --backend hf               Hugging Face Transformers, one model per GPU, five QA passes.
+#   --backend vllm             One vLLM engine per node, one greedy QA pass.
+#   --independent-qa-votes     Give each QA task and pass its own seed (default).
+#   --no-independent-qa-votes  Use the backend RNG for all five QA passes.
+#   Use a fresh --output directory when changing the backend or vote mode.
+#   For a single-node trial: bash scripts/train.sh --num-nodes 1 --debug --rounds 1
 # ============================================================================
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -50,7 +53,7 @@ unset RANK LOCAL_RANK WORLD_SIZE LOCAL_WORLD_SIZE \
 # ---- Infrastructure ----
 NPROC_PER_NODE=8
 MASTER_PORT=29500
-NUM_NODES="${SODA_NUM_NODES:-1}"
+NUM_NODES="${SODA_NUM_NODES:-}"
 NODE_RANK="${SODA_NODE_RANK:-0}"
 RUN_ID="${SODA_RUN_ID:-}"
 SYNC_TIMEOUT=86400            # max seconds a node waits at a multi-node barrier
@@ -94,7 +97,7 @@ FPS=1.0
 FPS_MAX_FRAMES=100
 USE_AUDIO_IN_VIDEO=1
 AUDIO_SAMPLE_RATE=16000
-AUDIO_MAX_SECONDS=0.0
+AUDIO_MAX_SECONDS=240.0
 AUDIO_SILENCE_SEC=1.0
 
 # ---- Phase A: drafting ----
@@ -120,15 +123,16 @@ QGEN_PIVOT_MAX_DIMS=8
 # Each audit question is answered K times on the high-budget view; only
 # answers with agreement >= TAU (and not "uncertain") enter the Revision QA Bank.
 TEACHER_QA_N_SAMPLES=5
+QA_SEED_FLAG=--independent-qa-votes
 TEACHER_QA_TEMPERATURE=0.7
 TEACHER_QA_TOP_P=0.95
 TEACHER_QA_MIN_AGREEMENT=0.6
 
 # ---- Phase A: teacher (high-budget) view ----
-# Teacher view: 2x pixels, same fps/frame cap and full audio.
+# Teacher view: 2x pixels, same fps/frame cap and audio window.
 TEACHER_MAX_PIXELS=302400
 TEACHER_FPS=1.0
-TEACHER_AUDIO_MAX_SECONDS=0.0
+TEACHER_AUDIO_MAX_SECONDS="$AUDIO_MAX_SECONDS"
 
 # ---- Phase A: inference backend ----
 #   hf      : optional HF transformers backend
@@ -136,7 +140,6 @@ TEACHER_AUDIO_MAX_SECONDS=0.0
 #   vllm    : single vLLM engine with TP=PHASE_A_TP_SIZE (TP must divide the
 #             number of attention heads; 28 for Qwen2.5-Omni-7B)
 PHASE_A_BACKEND=vllm_dp
-PHASE_A_NUM_GPUS=8
 PHASE_A_PREP_THREADS=4        # per-worker video/audio decode threads (vllm_dp)
 
 # ---- Phase A: vLLM (vllm / vllm_dp only) ----
@@ -152,14 +155,15 @@ DEBUG_MODE=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --help|-h) sed -n '2,27p' "$0"; exit 0 ;;
+    --help|-h) sed -n '2,/^set -euo/{ /^set -euo/!p; }' "$0"; exit 0 ;;
     --rounds)        TOTAL_ROUNDS="$2";    shift 2 ;;
     --model)         MODEL="$2";           shift 2 ;;
     --jsonl)         JSONL_PATH="$2";      shift 2 ;;
     --output)        OUTPUT_DIR="$2";      shift 2 ;;
     --limit)         PREPARE_LIMIT="--limit $2"; shift 2 ;;
     --random-limit)  PREPARE_LIMIT="--random-limit $2"; shift 2 ;;
-    --nproc)         NPROC_PER_NODE="$2"; PHASE_A_NUM_GPUS="$2"; shift 2 ;;
+    --nproc)         NPROC_PER_NODE="$2"; shift 2 ;;
+    --independent-qa-votes|--no-independent-qa-votes) QA_SEED_FLAG="$1"; shift ;;
     --backend)       PHASE_A_BACKEND="$2"; shift 2 ;;
     --teacher)       TEACHER_MODE="$2";    shift 2 ;;
     --debug)         DEBUG_MODE=1;         shift 1 ;;
@@ -171,6 +175,10 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+if [[ "$DEBUG_MODE" -eq 1 ]]; then
+  NUM_NODES="${NUM_NODES:-1}"
+fi
+NUM_NODES="${NUM_NODES:-2}"
 
 if [[ "$NUM_NODES" -gt 1 && -z "$RUN_ID" ]]; then
   echo "ERROR: multi-node runs need a run id shared by all nodes (SODA_RUN_ID or --run-id)."
@@ -238,7 +246,7 @@ echo "  Data    : ${JSONL_PATH}"
 echo "  Output  : ${OUTPUT_DIR}"
 echo "  LoRA    : r=${LORA_RANK} alpha=${LORA_ALPHA}"
 echo "  Teacher : ${TEACHER_MODE}"
-echo "  QA      : 5 independent passes by default, agreement 0.6"
+echo "  QA      : ${TEACHER_QA_N_SAMPLES} passes, ${QA_SEED_FLAG}, agreement ${TEACHER_QA_MIN_AGREEMENT}"
 echo "  Loss    : JSD(beta=${JSD_BETA}, T=${KL_TEMPERATURE})"
 echo "  Log     : ${LOG_FILE}"
 echo "================================================"
@@ -277,7 +285,7 @@ run_phase_a() {
         --jsonl "$jsonl" \
         --output "$output" \
         --backend "$PHASE_A_BACKEND" \
-        --num-gpus "$PHASE_A_NUM_GPUS" \
+        --num-gpus "$NPROC_PER_NODE" \
         --prep-threads "$PHASE_A_PREP_THREADS" \
         --download-workers 64 \
         --fps "$FPS" \
@@ -294,6 +302,7 @@ run_phase_a() {
         --teacher-max-tokens "$TEACHER_MAX_TOKENS" \
         --teacher-qa-max-tokens "$TEACHER_QA_MAX_TOKENS" \
         --teacher-qa-n-samples "$TEACHER_QA_N_SAMPLES" \
+        "$QA_SEED_FLAG" \
         --teacher-qa-temperature "$TEACHER_QA_TEMPERATURE" \
         --teacher-qa-top-p "$TEACHER_QA_TOP_P" \
         --teacher-qa-min-agreement "$TEACHER_QA_MIN_AGREEMENT" \
@@ -402,6 +411,7 @@ for round in $(seq 1 "${TOTAL_ROUNDS}"); do
       fi
     fi
 
+    SODA_TRAIN_AUDIO_MAX_SECONDS="$AUDIO_MAX_SECONDS" \
     NNODES=1 NODE_RANK=0 MASTER_ADDR=127.0.0.1 MASTER_PORT="$MASTER_PORT" \
     python -m swift.cli.main rlhf \
         --rlhf_type gkd \

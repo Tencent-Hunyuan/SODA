@@ -35,6 +35,8 @@ from typing import TYPE_CHECKING, Any
 # ``CUDA_VISIBLE_DEVICES`` — every worker then lands on GPU 0 and OOMs.
 # Import inside HFGenerator methods instead (main-process only).
 
+from .config import DEFAULT_PHASE_A_MAX_NEW_TOKENS
+
 if TYPE_CHECKING:
     from .data import VideoQAExample
 
@@ -272,7 +274,7 @@ def _worker(
         video_path = task.get("video_path")
         user_text = task["user_text"]
         sys_prompt = task.get("system_prompt") or _DEFAULT_SYSTEM
-        max_new = int(task.get("max_new_tokens", 512))
+        max_new = int(task.get("max_new_tokens", DEFAULT_PHASE_A_MAX_NEW_TOKENS))
         min_new = int(task.get("min_new_tokens", 1))
         do_sample = bool(task.get("do_sample", False))
         temperature = float(task.get("temperature", 0.0))
@@ -325,6 +327,11 @@ def _worker(
                 audios, images, videos = process_mm_info(
                     messages, use_audio_in_video=use_audio,
                 )
+                audio_max_seconds = task.get("audio_max_seconds", 0.0)
+                if use_audio and audios is not None and audio_max_seconds > 0:
+                    # qwen_omni_utils decodes mono waveforms at 16 kHz.
+                    max_samples = int(audio_max_seconds * 16000)
+                    audios = [waveform[:max_samples] for waveform in audios]
                 inputs = processor(
                     text=text, audio=audios, images=images, videos=videos,
                     return_tensors="pt", padding=True,
@@ -349,12 +356,13 @@ def _worker(
                     inputs[_k] = _v.to(_model_dtype)
 
             gen_kwargs: dict[str, Any] = {
-                "max_new_tokens": max_new,
+                # Omni routes this argument directly to the text generator.
+                "thinker_max_new_tokens": max_new,
                 "min_new_tokens": max(1, min_new),
+                "return_audio": False,
             }
             if video_path:
                 gen_kwargs["use_audio_in_video"] = use_audio
-                gen_kwargs["return_audio"] = False
             if do_sample and temperature > 0:
                 gen_kwargs["do_sample"] = True
                 gen_kwargs["temperature"] = temperature
@@ -366,6 +374,8 @@ def _worker(
             with torch.no_grad():
                 generated_ids = model.generate(**inputs, **gen_kwargs)
 
+            if isinstance(generated_ids, tuple):  # Qwen3-Omni returns (token IDs, audio).
+                generated_ids = generated_ids[0]
             trimmed = [
                 out[len(inp):]
                 for inp, out in zip(inputs.input_ids, generated_ids)
@@ -457,6 +467,8 @@ class HFGenerator:
 
         chunks: list[list[dict]] = [[] for _ in range(n_workers)]
         for i, t in enumerate(tasks):
+            if t.get("video_path") and t.get("audio_max_seconds") is None:
+                t = {**t, "audio_max_seconds": self.cfg.data.audio_max_seconds}
             chunks[i % n_workers].append(t)
 
         ctx = mp.get_context("spawn")
@@ -596,7 +608,7 @@ class HFGenerator:
         self,
         examples: list[VideoQAExample],
         *,
-        max_tokens: int = 512,
+        max_tokens: int = DEFAULT_PHASE_A_MAX_NEW_TOKENS,
         min_tokens: int = 80,
         do_sample: bool = False,
         temperature: float = 0.7,
@@ -639,7 +651,7 @@ class HFGenerator:
         examples: list[VideoQAExample],
         questions_per_example: list[list[str]],
         *,
-        max_tokens: int = 1536,
+        max_tokens: int = DEFAULT_PHASE_A_MAX_NEW_TOKENS,
         n_samples: int = 5,
         temperature: float = 0.7,
         top_p: float = 0.9,
@@ -676,6 +688,7 @@ class HFGenerator:
                 "do_sample": do_sample,
                 "temperature": temperature if do_sample else 0.0,
                 "top_p": top_p if do_sample else 1.0,
+                "audio_max_seconds": audio_max_seconds,
             })
             valid_idx.append(i)
 
@@ -698,9 +711,9 @@ class HFGenerator:
             # Multi-sample: run N passes and aggregate per-example
             all_passes: list[list[str | None]] = []
             for s in range(n_samples):
-                # Each pass/task has an independent, reproducible RNG stream.
-                for task in tasks:
-                    task["sampling_seed"] = 1729 + s * 1000003 + task["idx"]
+                if getattr(self.cfg.decoupled, "independent_qa_votes", True):
+                    for task in tasks:
+                        task["sampling_seed"] = 1729 + s * 1000003 + task["idx"]
                 raw = self._run_parallel(
                     tasks, desc=f"teacher_qa_sample_{s+1}",
                 )
@@ -726,7 +739,7 @@ class HFGenerator:
         student_captions: list[str],
         qa_results: list[str],
         *,
-        max_tokens: int = 300,
+        max_tokens: int = DEFAULT_PHASE_A_MAX_NEW_TOKENS,
         max_pixels: int | None = None,
         fps: float | None = None,
         audio_max_seconds: float | None = None,
@@ -756,6 +769,7 @@ class HFGenerator:
                 "min_new_tokens": 1,
                 "do_sample": False,
                 "temperature": 0.0,
+                "audio_max_seconds": audio_max_seconds,
             })
             valid_idx.append(i)
 
@@ -777,7 +791,7 @@ class HFGenerator:
         captions: list[str],
         *,
         num_questions: int = 10,
-        max_tokens: int = 1024,
+        max_tokens: int = DEFAULT_PHASE_A_MAX_NEW_TOKENS,
     ) -> list[str]:
         """Text-only question generation from captions."""
         if not captions:
@@ -830,7 +844,7 @@ class HFGenerator:
         target_dims_per_example: list[list[str]],
         *,
         avoid_questions_per_example: list[list[str]] | None = None,
-        max_tokens: int = 1024,
+        max_tokens: int = DEFAULT_PHASE_A_MAX_NEW_TOKENS,
         max_pixels: int | None = None,
         fps: float | None = None,
         audio_max_seconds: float | None = None,

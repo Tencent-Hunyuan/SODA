@@ -109,6 +109,7 @@ from .data import (
     VideoQAExample,
     load_audio_from_video,
 )
+from .config import DEFAULT_AUDIO_MAX_SECONDS, DEFAULT_PHASE_A_MAX_NEW_TOKENS
 
 logger = logging.getLogger(__name__)
 
@@ -229,7 +230,7 @@ class VLLMGenerator:
         self._lora_path = lora_path
 
         self._audio_sr = getattr(data_cfg, "audio_sample_rate", 16000)
-        self._audio_max_sec = getattr(data_cfg, "audio_max_seconds", 128.0)
+        self._audio_max_sec = getattr(data_cfg, "audio_max_seconds", DEFAULT_AUDIO_MAX_SECONDS)
         self._audio_silence_sec = getattr(data_cfg, "audio_silence_fallback_sec", 1.0)
         # Decode failure counters (rate-limited logging to avoid spam).
         self._decode_fail_frames = 0
@@ -289,7 +290,9 @@ class VLLMGenerator:
         )
         return prompt
 
-    def _prepare_video_input(self, video_path: str) -> dict[str, Any] | None:
+    def _prepare_video_input(
+        self, video_path: str, *, audio_max_seconds: float | None = None,
+    ) -> dict[str, Any] | None:
         """Prepare multimodal data dict for a single video example.
 
         Returns ``None`` when the video / audio cannot be decoded (corrupted
@@ -315,7 +318,7 @@ class VLLMGenerator:
                 audio = load_audio_from_video(
                     video_path,
                     sample_rate=self._audio_sr,
-                    max_seconds=self._audio_max_sec,
+                    max_seconds=self._audio_max_sec if audio_max_seconds is None else audio_max_seconds,
                     silence_fallback_sec=self._audio_silence_sec,
                     strict=True,
                 )
@@ -367,7 +370,7 @@ class VLLMGenerator:
         self,
         examples: list[VideoQAExample],
         *,
-        max_tokens: int = 512,
+        max_tokens: int = DEFAULT_PHASE_A_MAX_NEW_TOKENS,
         min_tokens: int = 80,
         do_sample: bool = False,
         temperature: float = 0.7,
@@ -426,7 +429,7 @@ class VLLMGenerator:
         examples: list[VideoQAExample],
         questions_per_example: list[list[str]],
         *,
-        max_tokens: int = 256,
+        max_tokens: int = DEFAULT_PHASE_A_MAX_NEW_TOKENS,
         n_samples: int = 1,
         temperature: float = 0.7,
         top_p: float = 0.9,
@@ -465,7 +468,7 @@ class VLLMGenerator:
             if not isinstance(video_path, str) or not os.path.isfile(video_path):
                 logger.warning("[vLLM] Skipping non-file video: %s", video_path)
                 continue
-            mm_input = self._prepare_video_input(video_path)
+            mm_input = self._prepare_video_input(video_path, audio_max_seconds=audio_max_seconds)
             if mm_input is None:
                 continue
             q_block = "\n".join(f"Q{j+1}: {q}" for j, q in enumerate(qs))
@@ -496,7 +499,7 @@ class VLLMGenerator:
         student_captions: list[str],
         qa_results: list[str],
         *,
-        max_tokens: int = 300,
+        max_tokens: int = DEFAULT_PHASE_A_MAX_NEW_TOKENS,
         max_pixels: int | None = None,
         fps: float | None = None,
         audio_max_seconds: float | None = None,
@@ -525,7 +528,7 @@ class VLLMGenerator:
             if not isinstance(video_path, str) or not os.path.isfile(video_path):
                 logger.warning("[vLLM] Skipping non-file video: %s", video_path)
                 continue
-            mm_input = self._prepare_video_input(video_path)
+            mm_input = self._prepare_video_input(video_path, audio_max_seconds=audio_max_seconds)
             if mm_input is None:
                 continue
             user_text = REVISION_PROMPT.format(
@@ -557,7 +560,7 @@ class VLLMGenerator:
         captions: list[str],
         *,
         num_questions: int = 10,
-        max_tokens: int = 1024,
+        max_tokens: int = DEFAULT_PHASE_A_MAX_NEW_TOKENS,
     ) -> list[str]:
         """Model-based question generation from captions (text-only)."""
         from vllm import SamplingParams

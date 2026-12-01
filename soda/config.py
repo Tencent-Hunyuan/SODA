@@ -9,6 +9,10 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 
+DEFAULT_AUDIO_MAX_SECONDS = 240.0
+DEFAULT_PHASE_A_MAX_NEW_TOKENS = 4096
+
+
 @dataclass
 class BackboneConfig:
     """Backbone model & processor settings."""
@@ -47,10 +51,10 @@ class DataConfig:
     max_pixels: int = 360 * 420
     max_prompt_tokens: int = 4096
     max_answer_tokens: int = 128
-    max_caption_tokens: int = 4096
+    max_caption_tokens: int = DEFAULT_PHASE_A_MAX_NEW_TOKENS
     use_audio_in_video: bool = True
     audio_sample_rate: int = 16000
-    audio_max_seconds: float = 0.0  # Full audio; positive values crop.
+    audio_max_seconds: float = DEFAULT_AUDIO_MAX_SECONDS  # 0 uses the full track.
     audio_silence_fallback_sec: float = 1.0
     question_field: str = "question"
     answer_field: str = "answer"
@@ -82,19 +86,20 @@ class DecoupledConfig:
     caption_do_sample: bool = True
     caption_temperature: float = 0.7
     caption_min_tokens: int = 80
-    teacher_max_tokens: int = 4096
-    teacher_qa_max_tokens: int = 4096
+    teacher_max_tokens: int = DEFAULT_PHASE_A_MAX_NEW_TOKENS
+    teacher_qa_max_tokens: int = DEFAULT_PHASE_A_MAX_NEW_TOKENS
 
     # Question generation
     questions_per_video: int = 28
     use_model_qgen: bool = True
-    qgen_max_new_tokens: int = 4096
+    qgen_max_new_tokens: int = DEFAULT_PHASE_A_MAX_NEW_TOKENS
 
     # Self-consistency for teacher_qa (CoT + multi-sample voting).
     # n_samples=1 → greedy single-pass (legacy behaviour).
     # Agreement uses successfully parsed answers as its denominator.
     # Accepted, non-uncertain answers reach the revision prompt.
     teacher_qa_n_samples: int = 5
+    independent_qa_votes: bool = True  # Assign a seed to each QA pass and example.
     teacher_qa_temperature: float = 0.7
     teacher_qa_top_p: float = 0.95
     teacher_qa_min_agreement: float = 0.6
