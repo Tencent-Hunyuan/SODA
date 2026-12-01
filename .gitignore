@@ -45,5 +45,5 @@ release_checks.json
 # Files kept locally outside the release snapshot
 /.github/workflows/
 /docs/
-/eval/records/paper_frozen_teacher_round2/vcapsbench_omni_cases.jsonl
-/eval/records/paper_frozen_teacher_round2/ugc_videocap_cases.jsonl
+/eval/records/**/vcapsbench_omni_cases.jsonl
+/eval/records/**/ugc_videocap_cases.jsonl

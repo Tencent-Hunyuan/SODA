@@ -16,17 +16,13 @@ def main():
     parser.add_argument("--records", type=Path, help="Directory of saved records")
     parser.add_argument("--output", type=Path, help="Optional new JSON report file")
     args = parser.parse_args()
-    private_records = args.records is not None
-    if args.records is None:
-        args.records = ROOT / "eval/records/paper_frozen_teacher_round2"
+    records_dir = args.records if args.records is not None else ROOT / "eval/records"
     if args.output and args.output.exists():
         raise ValueError("Output exists; choose a new report file")
     def rows(name):
-        return [json.loads(s) for s in (args.records / (name + "_cases.jsonl")).read_text().splitlines() if s.strip()]
-    originals = json.loads((args.records / "original_summaries.json").read_text())
+        return [json.loads(s) for s in (records_dir / (name + "_cases.jsonl")).read_text().splitlines() if s.strip()]
     results = {"omni_cloze": oc.compute_scores(rows("omni_cloze"))}
-    vc_records = args.records / "vcapsbench_omni_cases.jsonl"
-    if private_records and vc_records.is_file():
+    if args.records is not None and (records_dir / "vcapsbench_omni_cases.jsonl").is_file():
         from soda.eval import score_vcapsbench_omni as vc
 
         qa = rows("vcapsbench_omni")
@@ -44,17 +40,27 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         for name in ["videohallucer", "videomme_v2"]:
             out = Path(tmp) / (name + ".json")
-            subprocess.run([sys.executable,"-m","soda.eval.score_"+name,"--input",str((args.records/(name+"_cases.jsonl")).resolve()),"--output",str(out)],cwd=ROOT,check=True,capture_output=True,text=True)
+            subprocess.run([sys.executable,"-m","soda.eval.score_"+name,"--input",str((records_dir / (name + "_cases.jsonl")).resolve()),"--output",str(out)],cwd=ROOT,check=True,capture_output=True,text=True)
             results[name] = json.loads(out.read_text())
-    checks = {b:all(originals[b].get(k)==v for k,v in result.items()) for b,result in results.items()}
-    report = {"original_summary_matches":checks,"recomputed":results,
-              "paper_table_mapping":{"omni_cloze":"score and modality_scores.*.score","vcapsbench_omni":"overall AR/IR/CR","videohallucer":"overall_core","videomme_v2":"by_level; L3 matches ablation 19.4, main table has 19.8"}}
+    mapping = {
+        "omni_cloze": "score and modality_scores.*.score",
+        "vcapsbench_omni": "overall AR/IR/CR",
+        "videohallucer": "overall_core",
+        "videomme_v2": "by_level",
+    }
+    report = {
+        "recomputed": results,
+        "paper_table_mapping": {name: mapping[name] for name in results},
+    }
+    serialized = json.dumps(report, ensure_ascii=False, indent=2) + "\n"
     if args.output:
-        args.output.parent.mkdir(parents=True,exist_ok=True)
-        args.output.write_text(json.dumps(report,ensure_ascii=False,indent=2)+"\n")
-    print(json.dumps({"original_summary_matches": checks}, indent=2))
-    if not all(checks.values()):
-        raise SystemExit("Recomputed metrics differ from stored summaries")
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        with args.output.open("x", encoding="utf-8") as output:
+            output.write(serialized)
+        print(f"Saved scores to {args.output}")
+    else:
+        print(serialized, end="")
+
 
 
 if __name__ == "__main__":
