@@ -16,6 +16,7 @@
 
 <p align="center">
   <a href="https://arxiv.org/abs/2611.36990"><img alt="arXiv: 2611.36990" src="https://img.shields.io/badge/arXiv-2611.36990-b31b1b?logo=arxiv&amp;logoColor=white"></a>
+  <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-green?style=plastic"></a>
 </p>
 
 SODA stands for **S**elf-Supervised **O**n-Policy **D**istillation via Dual-Stream **A**uditing. It trains a video captioning model using unlabeled videos. It checks a draft caption against the video and audio, revises it, and uses the revised caption to train the model.
