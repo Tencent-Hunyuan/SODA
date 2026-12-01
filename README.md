@@ -107,9 +107,9 @@ See the [evaluation README](eval/README.md) for the record fields and their corr
 SODA is released under [Apache 2.0](LICENSE). The bundled framework has its own [license](ms-swift/LICENSE).
 
 ## Citation
-
+If you find our research useful to your project, please consider citing:
 ```bibtex
-@misc{li2026selfsupervisedonpolicydistillationomnimodal,
+@misc{li2026soda,
   title         = {Self-Supervised On-Policy Distillation for Omni-Modal Video Captioning},
   author        = {Zinuo Li and Yongxin Guo and Xin Li and Hao Tan and Zhao Zhong and Liefeng Bo and Mohammed Bennamoun and Farid Boussaid and Qiuhong Ke},
   year          = {2026},
