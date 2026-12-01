@@ -15,10 +15,10 @@
 <p align="center"><strong>🏆 EMNLP 2026 SAC Highlight Award</strong></p>
 
 <p align="center">
-  <img alt="arXiv: Coming soon" src="https://img.shields.io/badge/arXiv-Coming%20soon-b31b1b?logo=arxiv&amp;logoColor=white">
+  <a href="https://arxiv.org/abs/2611.36990"><img alt="arXiv: 2611.36990" src="https://img.shields.io/badge/arXiv-2611.36990-b31b1b?logo=arxiv&amp;logoColor=white"></a>
 </p>
 
-SODA trains a video captioning model using unlabeled videos. It checks a draft caption against the video and audio, revises it, and uses the revised caption to train the model.
+SODA stands for **S**elf-Supervised **O**n-Policy **D**istillation via Dual-Stream **A**uditing. It trains a video captioning model using unlabeled videos. It checks a draft caption against the video and audio, revises it, and uses the revised caption to train the model.
 
 <p align="left">
   <img src="assets/framework.png" alt="SODA framework" width="100%">
@@ -88,12 +88,12 @@ python -m soda.eval.score_videomme_v2 \
 
 ## Saved paper evaluations
 
-The [evaluation records](eval/records/paper_frozen_teacher_round2/README.md) contain model answers, saved judge replies and gold answers. Recompute the available scores without calling an API:
+The [saved records](eval/records/) cover Omni-Cloze, VideoHallucer, and Video-MME v2. Recompute their scores locally:
 
 ```bash
 python eval/recompute_paper_records.py
 ```
 
-The record index lists the sample counts, corresponding paper columns and missing records. For Omni-Cloze, the paper numbers use `score = (correct - wrong) / total`; `accuracy` is reported separately.
+See the [evaluation README](eval/README.md) for the record fields and their corresponding paper metrics.
 
 SODA is released under [Apache 2.0](LICENSE). The bundled framework has its own [license](ms-swift/LICENSE).
