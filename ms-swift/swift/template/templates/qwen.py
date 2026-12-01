@@ -671,6 +671,7 @@ class Qwen2_5OmniTemplate(Qwen2_5VLTemplate):
         self.position_id_per_seconds = default['videos_kwargs']['position_id_per_seconds']
         self.use_audio_in_video = get_env_args('use_audio_in_video', bool, False)
         self.sampling_rate = get_env_args('sampling_rate', int, self.processor.feature_extractor.sampling_rate)
+        self.video_audio_max_seconds = get_env_args('soda_train_audio_max_seconds', float, 0.0)
 
     def replace_tag(self, media_type: Literal['image', 'video', 'audio'], index: int,
                     inputs: StdTemplateInputs) -> List[Context]:
@@ -714,7 +715,11 @@ class Qwen2_5OmniTemplate(Qwen2_5VLTemplate):
                     import audioread
                     video = audioread.ffdec.FFmpegAudioFile(video)
                 try:
-                    video = librosa.load(video, sr=self.sampling_rate)[0]
+                    duration = self.video_audio_max_seconds if self.video_audio_max_seconds > 0 else None
+                    video = librosa.load(video, sr=self.sampling_rate, duration=duration)[0]
+                    if duration is not None:
+                        # Resampling can round a fractional duration up to the next sample.
+                        video = video[:int(duration * self.sampling_rate)]
                 except Exception as e:
                     from swift.model.models.qwen import CorruptedVideoError
                     raise CorruptedVideoError(inputs.videos[index], e) from e

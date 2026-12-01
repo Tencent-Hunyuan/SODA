@@ -42,17 +42,43 @@ The repository includes the ms-swift changes used for training. See [dependencie
 
 ## Training
 
-Prepare the videos listed in `data/train.jsonl`, then pass the **base Qwen2.5-Omni-7B model** to the training script:
+Prepare the videos listed in `data/train.jsonl` on shared storage. Training defaults to 2 nodes with 8 GPUs per node. Set `--num-nodes` and `--nproc` to match your setup. Run the command once on each node, using a different rank (starting at 0) and the same run ID and output directory.
 
 ```bash
+NODE_RANK=0
+QA_VOTES=--independent-qa-votes     # Default: separate seed for each task and pass
+# QA_VOTES=--no-independent-qa-votes # Use backend seeds and keep all five passes
 bash scripts/train.sh \
   --model /path/to/Qwen2.5-Omni-7B \
-  --jsonl data/train.jsonl
+  --jsonl data/train.jsonl \
+  --backend vllm_dp "$QA_VOTES" --num-nodes 2 --nproc 8 \
+  --node-rank "$NODE_RANK" --run-id run_001 \
+  --output /shared/soda/run_001
 ```
 
-The default recipe uses 8 GPUs, two rounds, vLLM for Phase A, and LoRA for Phase B. Each Phase A stage has a 4096-token output limit. The five QA passes use independent seeds.
+Use `--backend` to choose how Phase A generates captions and answers questions.
 
-For a small trial run, add `--debug --rounds 1`.
+| Training option | How Phase A runs | QA passes | Text output limit per request |
+| --- | --- | ---: | ---: |
+| `--backend vllm_dp` (default) | One vLLM model per GPU | 5 | 4,096 tokens |
+| `--backend hf` | One Hugging Face Transformers model per GPU | 5 | 4,096 tokens |
+| `--backend vllm` | One vLLM engine per node, with the model split across GPUs | 1 (greedy) | 4,096 tokens |
+
+The HF backend uses the same visual budget for student and teacher (151,200 pixels per frame). With `vllm_dp`, the teacher gets 302,400 pixels per frame.
+
+Training runs for two rounds. Phase B uses the bundled ms-swift to train the LoRA adapter on node 0 using `--nproc` GPUs. The student and teacher both use up to the first 240 seconds of audio.
+
+For `vllm_dp` and `hf`, the vote setting above applies to both initial and follow-up questions. With independent seeds, each QA task gets five seeds:
+
+```python
+task_index = 0  # First task in this QA batch
+seeds = [1729 + pass_index * 1000003 + task_index for pass_index in range(5)]
+# [1729, 1001732, 2001735, 3001738, 4001741]
+```
+
+Use a fresh `--output` directory when you change the backend or seed setting so Phase A regenerates its answers.
+
+For a small single-node trial, use `--num-nodes 1 --debug --rounds 1`.
 
 [Data preparation](data/README.md) · Run <code>bash scripts/train.sh --help</code> for training options.
 

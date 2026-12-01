@@ -45,6 +45,7 @@ _DEFAULT_SYSTEM = (
     "generating text and speech."
 )
 
+from .config import DEFAULT_AUDIO_MAX_SECONDS, DEFAULT_PHASE_A_MAX_NEW_TOKENS
 from .prompts import ACADEMIC_CAPTION_INSTRUCTION as _CAPTION_PROMPT
 
 
@@ -143,7 +144,7 @@ def _sampling_kwargs(task: dict) -> dict:
     """Translate a generation task to vLLM SamplingParams arguments."""
     sampling = bool(task.get("do_sample", False)) and float(task.get("temperature", 0)) > 0
     kwargs = {
-        "max_tokens": int(task.get("max_new_tokens", 4096)),
+        "max_tokens": int(task.get("max_new_tokens", DEFAULT_PHASE_A_MAX_NEW_TOKENS)),
         "min_tokens": max(1, int(task.get("min_new_tokens", 1))),
         "temperature": float(task["temperature"]) if sampling else 0.0,
         "n": max(1, int(task.get("n_samples", 1))),
@@ -589,7 +590,7 @@ class VLLMDPGenerator:
 
         self._use_audio = bool(getattr(data_cfg, "use_audio_in_video", False))
         self._audio_sr = int(getattr(data_cfg, "audio_sample_rate", 16000))
-        self._audio_max_sec = float(getattr(data_cfg, "audio_max_seconds", 128.0))
+        self._audio_max_sec = float(getattr(data_cfg, "audio_max_seconds", DEFAULT_AUDIO_MAX_SECONDS))
         self._audio_silence_sec = float(getattr(data_cfg, "audio_silence_fallback_sec", 1.0))
 
         from .data import TEACHER_QA_PROMPT  # noqa: PLC0415
@@ -787,7 +788,7 @@ class VLLMDPGenerator:
         self,
         examples: list[VideoQAExample],
         *,
-        max_tokens: int = 4096,
+        max_tokens: int = DEFAULT_PHASE_A_MAX_NEW_TOKENS,
         min_tokens: int = 80,
         do_sample: bool = False,
         temperature: float = 0.7,
@@ -828,7 +829,7 @@ class VLLMDPGenerator:
         examples: list[VideoQAExample],
         questions_per_example: list[list[str]],
         *,
-        max_tokens: int = 4096,
+        max_tokens: int = DEFAULT_PHASE_A_MAX_NEW_TOKENS,
         n_samples: int = 5,
         temperature: float = 0.7,
         top_p: float = 0.95,
@@ -839,7 +840,7 @@ class VLLMDPGenerator:
         """Run teacher Q&A.
 
         Args:
-            n_samples: independently seeded passes. When >1, returns N
+            n_samples: number of passes. When >1, returns N
                 completions per example for downstream majority voting.
             temperature / top_p: only used when n_samples > 1 (greedy when
                 n_samples == 1).
@@ -900,9 +901,13 @@ class VLLMDPGenerator:
         else:
             passes = []
             for sample in range(n_samples):
-                seeded = [dict(task, sampling_seed=1729 + sample * 1000003 + task["idx"])
-                          for task in tasks]
-                passes.append(self._run_parallel(seeded, desc=f"teacher_qa_sample_{sample+1}"))
+                pass_tasks = tasks
+                if getattr(self.cfg.decoupled, "independent_qa_votes", True):
+                    pass_tasks = [
+                        dict(task, sampling_seed=1729 + sample * 1000003 + task["idx"])
+                        for task in tasks
+                    ]
+                passes.append(self._run_parallel(pass_tasks, desc=f"teacher_qa_sample_{sample+1}"))
             for k, vi in enumerate(valid_idx):
                 results[vi] = [(raw[k] or "") if k < len(raw) else "" for raw in passes]
         logger.info("[vLLM-DP] teacher_qa done in %.1fs", time.time() - t0)
@@ -914,7 +919,7 @@ class VLLMDPGenerator:
         student_captions: list[str],
         qa_results: list[str],
         *,
-        max_tokens: int = 4096,
+        max_tokens: int = DEFAULT_PHASE_A_MAX_NEW_TOKENS,
         max_pixels: int | None = None,
         fps: float | None = None,
         audio_max_seconds: float | None = None,
@@ -977,7 +982,7 @@ class VLLMDPGenerator:
         captions: list[str],
         *,
         num_questions: int = 10,
-        max_tokens: int = 4096,
+        max_tokens: int = DEFAULT_PHASE_A_MAX_NEW_TOKENS,
     ) -> list[str]:
         """Text-only QGen — no video, no audio."""
         if not captions:
@@ -1028,7 +1033,7 @@ class VLLMDPGenerator:
         target_dims_per_example: list[list[str]],
         *,
         avoid_questions_per_example: list[list[str]] | None = None,
-        max_tokens: int = 4096,
+        max_tokens: int = DEFAULT_PHASE_A_MAX_NEW_TOKENS,
         max_pixels: int | None = None,
         fps: float | None = None,
         audio_max_seconds: float | None = None,

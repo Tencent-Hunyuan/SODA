@@ -24,6 +24,8 @@ from typing import Any, Iterable
 
 from torch.utils.data import Dataset
 
+from .config import DEFAULT_AUDIO_MAX_SECONDS
+
 logger = logging.getLogger(__name__)
 
 
@@ -296,7 +298,7 @@ def load_audio_from_video(
     video_path: str,
     *,
     sample_rate: int = 16000,
-    max_seconds: float = 128.0,
+    max_seconds: float = DEFAULT_AUDIO_MAX_SECONDS,
     silence_fallback_sec: float = 1.0,
     strict: bool = False,
 ):
@@ -307,11 +309,8 @@ def load_audio_from_video(
     backend silently fell back to silence on every mp4 because ``audioread``
     needs the ``ffmpeg`` CLI tool.
 
-    The returned waveform is mono, sampled at ``sample_rate`` Hz, and
-    **hard-truncated to the first ``max_seconds`` seconds**. This truncation
-    is intentional: Qwen2.5-Omni interleaves video and audio tokens per TMRoPE
-    chunk, so the audio window must not exceed the video window (= ``max_frames
-    / fps`` seconds). If you bump the video window, bump ``max_seconds`` too.
+    A positive ``max_seconds`` keeps the first part of the mono waveform
+    at ``sample_rate`` Hz. Zero keeps the full track.
 
     Failure semantics:
       * ``strict=False`` (default): if the video has no audio track (or

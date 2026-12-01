@@ -113,7 +113,7 @@ import logging
 import os
 import time
 
-from .config import SODAConfig
+from .config import DEFAULT_AUDIO_MAX_SECONDS, DEFAULT_PHASE_A_MAX_NEW_TOKENS, SODAConfig
 from .data import (
     CAPTION_INSTRUCTION,
     REVISION_PROMPT,
@@ -542,6 +542,7 @@ def _build_cfg_from_args(args: argparse.Namespace) -> SODAConfig:
 
     # Self-consistency voting + asymmetric (high-budget) teacher view.
     cfg.decoupled.teacher_qa_n_samples = int(args.teacher_qa_n_samples)
+    cfg.decoupled.independent_qa_votes = args.independent_qa_votes
     cfg.decoupled.teacher_qa_temperature = float(args.teacher_qa_temperature)
     cfg.decoupled.teacher_qa_top_p = float(args.teacher_qa_top_p)
     cfg.decoupled.teacher_qa_min_agreement = float(args.teacher_qa_min_agreement)
@@ -1252,21 +1253,24 @@ def main():
     p.add_argument("--max-frames", type=int, default=100)
     p.add_argument("--use-audio", type=int, default=1, help="0 or 1")
     p.add_argument("--audio-sample-rate", type=int, default=16000)
-    p.add_argument("--audio-max-seconds", type=float, default=0.0, help="0 uses full audio; positive values crop")
+    p.add_argument(
+        "--audio-max-seconds", type=float, default=DEFAULT_AUDIO_MAX_SECONDS,
+        help="Student uses the first 240 seconds by default. 0 uses the full track.",
+    )
     p.add_argument("--audio-silence-sec", type=float, default=1.0)
 
     # Caption generation
-    p.add_argument("--max-caption-tokens", type=int, default=4096)
+    p.add_argument("--max-caption-tokens", type=int, default=DEFAULT_PHASE_A_MAX_NEW_TOKENS)
     p.add_argument("--caption-do-sample", type=int, default=1, help="0 or 1")
     p.add_argument("--caption-temperature", type=float, default=0.7)
     p.add_argument("--caption-min-tokens", type=int, default=80)
-    p.add_argument("--teacher-max-tokens", type=int, default=4096)
-    p.add_argument("--teacher-qa-max-tokens", type=int, default=4096)
+    p.add_argument("--teacher-max-tokens", type=int, default=DEFAULT_PHASE_A_MAX_NEW_TOKENS)
+    p.add_argument("--teacher-qa-max-tokens", type=int, default=DEFAULT_PHASE_A_MAX_NEW_TOKENS)
 
     # Question generation
     p.add_argument("--questions-per-video", type=int, default=28)
     p.add_argument("--use-model-qgen", type=int, default=1, help="0 or 1")
-    p.add_argument("--qgen-max-new-tokens", type=int, default=4096)
+    p.add_argument("--qgen-max-new-tokens", type=int, default=DEFAULT_PHASE_A_MAX_NEW_TOKENS)
 
     # ------------------------------------------------------------------
     # Self-consistency (Phase A teacher_qa) + asymmetric teacher inference.
@@ -1275,6 +1279,11 @@ def main():
         "--teacher-qa-n-samples", type=int, default=5,
         help="Self-consistency: sample N times for teacher_qa (CoT). N=1 = "
              "greedy. N=5 is recommended for self-consistency voting.",
+    )
+    p.add_argument(
+        "--independent-qa-votes", action=argparse.BooleanOptionalAction, default=True,
+        help="Give each example a distinct seed on every multi-sample QA pass "
+             "(default). Disable to use the backend RNG for each request.",
     )
     p.add_argument(
         "--teacher-qa-temperature", type=float, default=0.7,
@@ -1322,7 +1331,7 @@ def main():
     )
     p.add_argument(
         "--teacher-audio-max-seconds", type=float, default=0.0,
-        help="Asymmetric audio length for teacher steps. 0 = inherit.",
+        help="Teacher audio window in seconds. The default (0) inherits --audio-max-seconds.",
     )
     p.add_argument(
         "--teacher-revision-max-pixels", type=int, default=0,
@@ -1334,7 +1343,7 @@ def main():
     )
     p.add_argument(
         "--teacher-revision-audio-max-seconds", type=float, default=0.0,
-        help="Override --teacher-audio-max-seconds for the revision step only.",
+        help="Override the teacher audio window for revisions. 0 inherits --teacher-audio-max-seconds.",
     )
 
     # Backend selection
