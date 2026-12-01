@@ -89,7 +89,7 @@ bash scripts/eval.sh --model "$MODEL" --skip-score
 
 Predictions are saved in `$EVAL_DIR`. Use `--only omni_cloze` to run one benchmark, or a comma-separated list to select several.
 
-Omni-Cloze, VCapsBench-Omni and UGC-VideoCap use a text judge. Put the endpoint, model and output paths in an external config, then run:
+Omni-Cloze and UGC-VideoCap use a text judge. Put the endpoint, model and output paths in an external config, then run:
 
 ```bash
 bash scripts/score.sh --config /path/to/judge.json
