@@ -75,41 +75,28 @@ Use a fresh `--output` directory when you change the backend or seed setting so 
 
 For a small single-node trial, use `--num-nodes 1 --debug --rounds 1`.
 
+The `question` field in `data/train.jsonl` is a placeholder, and the code defines the [training prompts](soda/prompts.py), [question-generation prompts](soda/qgen.py), and [evaluation prompts](soda/eval/prepare_eval_inputs.py).
+
 [Data preparation](data/README.md) · Run <code>bash scripts/train.sh --help</code> for training options.
 
 ## Evaluation
 
-Prepare the five benchmarks using the [data guide](data/README.md). To run inference with a local model:
+For a single-GPU run, start with VideoHallucer. It scores answers locally. Set the model path to your merged checkpoint and the benchmark root to the directory containing your annotations and videos.
 
 ```bash
-MODEL=/path/to/model
-EVAL_DIR="outputs/eval/$(basename "$MODEL")"
-bash scripts/eval.sh --model "$MODEL" --skip-score
+MODEL=/shared/soda/run_001/round_2/merged
+BENCH_ROOT=data/benchmarks
+OUTPUT_ROOT=outputs/eval/run_001
+
+bash scripts/eval.sh --model "$MODEL" --bench-root "$BENCH_ROOT" \
+  --output "$OUTPUT_ROOT" --only videohallucer --num-gpus 1
 ```
 
-Predictions are saved in `$EVAL_DIR`. Use `--only omni_cloze` to run one benchmark, or a comma-separated list to select several.
-
-Omni-Cloze and UGC-VideoCap use a text judge. Put the endpoint, model and output paths in an external config, then run:
-
-```bash
-bash scripts/score.sh --config /path/to/judge.json
-```
-
-VideoHallucer and Video-MME v2 score the model's answers directly:
-
-```bash
-python -m soda.eval.score_videohallucer \
-  --input "$EVAL_DIR/videohallucer_output.jsonl" \
-  --output "$EVAL_DIR/videohallucer_scores.json"
-
-python -m soda.eval.score_videomme_v2 \
-  --input "$EVAL_DIR/videomme_v2_output.jsonl" \
-  --output "$EVAL_DIR/videomme_v2_scores.json"
-```
+The script writes the prepared questions, model answers and scores to `$OUTPUT_ROOT/$(basename "$MODEL")/`. The [public evaluation guide](eval/README.md#public-benchmark-evaluation) covers all four benchmarks, including how to score existing captions with a text judge.
 
 ## Saved paper evaluations
 
-The [saved records](eval/records/) cover Omni-Cloze, VideoHallucer, and Video-MME v2. Recompute their scores locally:
+Due to policy restrictions, we cannot publicly release VCapsBench-Omni or its per-sample evaluation records. For Omni-Cloze, VideoHallucer, and Video-MME v2, we provide the [per-sample records](eval/records/) used to compute the results reported in the paper. You can recompute these scores locally with the following command.
 
 ```bash
 python eval/recompute_paper_records.py
@@ -118,3 +105,17 @@ python eval/recompute_paper_records.py
 See the [evaluation README](eval/README.md) for the record fields and their corresponding paper metrics.
 
 SODA is released under [Apache 2.0](LICENSE). The bundled framework has its own [license](ms-swift/LICENSE).
+
+## Citation
+
+```bibtex
+@misc{li2026selfsupervisedonpolicydistillationomnimodal,
+  title         = {Self-Supervised On-Policy Distillation for Omni-Modal Video Captioning},
+  author        = {Zinuo Li and Yongxin Guo and Xin Li and Hao Tan and Zhao Zhong and Liefeng Bo and Mohammed Bennamoun and Farid Boussaid and Qiuhong Ke},
+  year          = {2026},
+  eprint        = {2611.36990},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.CV},
+  url           = {https://arxiv.org/abs/2611.36990}
+}
+```

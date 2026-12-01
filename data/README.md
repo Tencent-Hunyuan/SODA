@@ -21,17 +21,13 @@ Videos should contain an audio track; Qwen2.5-Omni interleaves audio and video t
 
 ## Evaluation benchmarks
 
-`scripts/eval.sh` expects the following layout under `data/benchmarks/` (override with `--bench-root`). Obtain each benchmark from its official release.
+Prepare the folders for the public benchmarks you plan to run. The default root is `data/benchmarks/`. Use `--bench-root` to point `scripts/eval.sh` to another location.
 
 ```
 data/benchmarks/
 ├── Omni-Cloze/
 │   ├── omni_cloze.jsonl
 │   └── videos/*.mp4
-├── vcapsbench/
-│   └── videos/*.mp4                      # VCapsBench videos (reused by VCapsBench-Omni)
-├── vcapsbench-omni/
-│   └── data/VCapsBench_Omni.jsonl
 ├── UGC-VideoCap/
 │   ├── final_caption_qa.json
 │   ├── back_ground_change_new.json, object.json, tone.json, voice_source.json, ocr.jsonl
@@ -45,4 +41,4 @@ data/benchmarks/
         #          external_factual, external_nonfactual, interaction, fact_detect
 ```
 
-Run `python -m soda.eval.prepare_eval_inputs --list` to check which benchmarks are found.
+See the [public evaluation guide](../eval/README.md#public-benchmark-evaluation) for the directory check, inference and scoring commands.
